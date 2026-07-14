@@ -1,0 +1,9 @@
+*.pyc
+__pycache__/
+.token
+state.json
+server.log
+agent.log
+agent_py26.log
+*.log
+.DS_Store
