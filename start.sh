@@ -2,14 +2,24 @@
 # 启动执行中继服务常驻后台。
 # 端口默认 18888 (容器映射到宿主的端口, 执行机可从外部连入)。
 #   注: 8999 没做端口映射, 外部连不进来; 18888 已映射, 故默认用 18888。
-# 用法: ./start.sh [TOKEN]   端口可用 PORT= 环境变量覆盖
+# 用法: ./start.sh
+#   TOKEN=xxx ./start.sh        # 显式指定 token (推荐)
+#   PORT=19999 ./start.sh       # 自定义端口
+#   UDP_PORT=18889 ./start.sh   # 自定义 UDP 心跳口
+#   ./start.sh                  # 无 TOKEN 时读 .token, 没有则自动生成
+# 注意: 不再用位置参数传 token。旧的 `./start.sh <TOKEN>` 仍兼容, 但会打告警,
+#   且容易把误传的参数当 token, 请改用 TOKEN= 环境变量。
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
 
 PORT="${PORT:-18888}"
 TOKEN_FILE="$DIR/.token"
-if [ -n "$1" ]; then
+if [ -n "$TOKEN" ]; then
+  : # 环境变量优先, 显式且不易误传
+elif [ -n "$1" ]; then
+  # 兼容旧用法 ./start.sh <TOKEN>: 告警后接受, 避免静默误用
+  echo "[start] 警告: 位置参数传 token 已弃用, 请改用 'TOKEN=$1 ./start.sh'" >&2
   TOKEN="$1"
 elif [ -f "$TOKEN_FILE" ]; then
   TOKEN="$(cat "$TOKEN_FILE")"

@@ -53,7 +53,7 @@ ${MACHINES:-- (无)}
 - **控制端用法**: \`export RELAY_SERVER=$SERVER RELAY_TOKEN=$TOKEN\`, 然后 \`python3 $DIR/cc.py list|exec|put|get|rename|poll\`。exec 目标用 hostname 或别名。
 - **多通道/冗余 (v2)**: 一台机器可多 agent 连接(每实例一个持久化 agent_id), 共享任务队列任一在线通道领任务; UDP 18889 心跳快速判活(40s 无信号判离线); agent 由 systemd Restart=always 托管 + 内部 watchdog 卡死自杀自愈。
 - **Git**: origin=gitee.com:lucienwyb/exec-relay, github=github.com:lucienwyb/exec-relay。
-- **已知问题**: 旧版 agent(无 agent_id)按(hostname,源IP)派生通道, 同机多实例会互相顶替; start.sh 的 \$1 会把位置参数当 token。均未修。
+- **已知问题**: 旧版 agent(无 agent_id)按(hostname,源IP)派生通道, 同机多实例会互相顶替。未修(start.sh 位置参数当 token 已修: 改用 TOKEN= 环境变量, 旧用法带告警兼容)。
 
 **Why:** 跨对话可复用的部署事实, 由 start.sh 自动刷新保持最新。
 

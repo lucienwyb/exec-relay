@@ -56,6 +56,7 @@ python3 $RELAY_HOME/cc.py poll <task_id>
 cd $RELAY_HOME
 bash start.sh                 # 默认 18888，token 自动生成到 .token
 PORT=19999 bash start.sh      # 或用自定义端口
+TOKEN=xxx bash start.sh       # 或显式指定 token (推荐, 取代旧的位置参数)
 bash stop.sh                  # 停止
 curl http://127.0.0.1:18888/health
 ```

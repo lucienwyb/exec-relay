@@ -105,7 +105,7 @@ v1 把 **hostname 当作机器字典的键 + 唯一连接标识**,一台机器�
 ## 五、遗留已知问题(未修)
 
 1. **旧版 agent(无 agent_id)兼容**:`_register` 对无 agent_id 的旧 agent 按 `(hostname, 源IP)` 派生 `legacy:hostname:ip` 通道。同机多旧实例仍会互相顶替(legacy 通道按 IP 区分,但 NAT 后多实例可能同源 IP)。建议全面升级到带 agent_id 的新 agent。
-2. **start.sh `$1` 当 token**:位置参数 `$1` 既可当 token 又可能误传。建议改用环境变量 `TOKEN=`。
+2. **start.sh `$1` 当 token**(已修复):位置参数 `$1` 既可当 token 又可能误传。已改为优先用 `TOKEN=` 环境变量,旧用法 `./start.sh <TOKEN>` 保留但打告警。
 3. **`unload` 标 UNSUPPORTED**:这是红帽 el9 kpatch 的产品策略(已加载补丁不主张动态撤销),非 exec-relay 问题,但运维上要知道卸载走 sysfs `enabled=0`。
 
 ## 六、文件清单
