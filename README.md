@@ -20,7 +20,7 @@
 [控制端 cc.py] --HTTP--> [中继 server.py] <--长轮询-- [执行机 agent.py]
 ```
 
-1. **中继 server**：任何一台能被"控制端"和"执行机"都访问到的机器上跑。默认 8888 端口。
+1. **中继 server**：任何一台能被"控制端"和"执行机"都访问到的机器上跑。默认 18888 端口。
 2. **执行机 agent**：常驻在你想控制的目标机器上，主动连中继。Python3 用 `agent.py`，Python2.6 用 `agent_py26.py`（零依赖）。
 3. **控制端 cc**：任何能访问中继的机器上跑 `cc.py`，子命令式 CLI。
 
@@ -35,14 +35,14 @@
 git clone <repo>  # 或直接把这个目录 scp 过去
 cd exec-relay
 
-# 2. 启动中继（默认 8888，端口可用 PORT=xxx 覆盖）
+# 2. 启动中继（默认 18888，端口可用 PORT=xxx 覆盖）
 bash start.sh
-# [start] server pid=1234, token=aB3xY..., port=8888
-# [start] 执行机连: --server http://<宿主名或IP>:8888 --token aB3xY...
-# [start] 控制端用: export RELAY_SERVER=http://127.0.0.1:8888 RELAY_TOKEN=aB3xY...
+# [start] server pid=1234, token=aB3xY..., port=18888
+# [start] 执行机连: --server http://<宿主名或IP>:18888 --token aB3xY...
+# [start] 控制端用: export RELAY_SERVER=http://127.0.0.1:18888 RELAY_TOKEN=aB3xY...
 
 # 3. 在控制端 shell 里
-export RELAY_SERVER=http://127.0.0.1:8888
+export RELAY_SERVER=http://127.0.0.1:18888
 export RELAY_TOKEN=$(cat .token)
 
 # 4. 探活
@@ -59,14 +59,14 @@ python3 cc.py list      # 现在还没有执行机，返回 []
 ```bash
 # Python3
 nohup python3 agent.py \
-    --server http://<中继IP>:8888 \
+    --server http://<中继IP>:18888 \
     --token <TOKEN> \
     --name my-worker-01 \
     > /var/log/relay-agent.log 2>&1 &
 
 # Python2.6（老 CentOS 之类）
 nohup python agent_py26.py \
-    --server http://<中继IP>:8888 \
+    --server http://<中继IP>:18888 \
     --token <TOKEN> \
     --name my-worker-01 \
     > /var/log/relay-agent.log 2>&1 &
@@ -118,7 +118,7 @@ cp skill/SKILL.md ~/.claude/skills/exec-relay/
 
 # 让 Ducc 找得到 cc.py，两条环境变量放到你的 shell rc 里
 echo 'export RELAY_HOME=/absolute/path/to/exec-relay' >> ~/.bashrc
-echo 'export RELAY_SERVER=http://<中继IP>:8888'        >> ~/.bashrc
+echo 'export RELAY_SERVER=http://<中继IP>:18888'      >> ~/.bashrc
 echo 'export RELAY_TOKEN=<TOKEN>'                       >> ~/.bashrc
 ```
 
@@ -131,7 +131,7 @@ echo 'export RELAY_TOKEN=<TOKEN>'                       >> ~/.bashrc
 中继端口取决于你能"两头都到"的端口：
 
 - 目标机在 IDC 内网，中继在跳板/DMZ：让中继监听一个内网端口，执行机主动 tcp connect 出来
-- 目标机能上公网，中继放公网服务器：暴露 8888 到公网 + token 鉴权。**别关 token**，任何人拿到 token 都能在你的机器上跑命令。
+- 目标机能上公网，中继放公网服务器：暴露 18888 到公网 + token 鉴权。**别关 token**，任何人拿到 token 都能在你的机器上跑命令。
 - 全走 https / nginx 反代也行，中继本身只吃 HTTP，反代加 TLS 与 basic auth 是加分项
 
 ---

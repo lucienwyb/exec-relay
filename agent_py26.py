@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """执行机客户端 (Python 2.6) — 常驻后台。
 
-主动连出 8999 中继: 注册 -> 周期心跳 -> 长轮询领任务 -> 本地执行 -> 回传结果。
+主动连出 18888 中继: 注册 -> 周期心跳 -> 长轮询领任务 -> 本地执行 -> 回传结果。
 纯 stdlib (urllib2 + httplib + threading + subprocess), 兼容 Python 2.6。
 
 注意 (2.6 限制):
@@ -16,7 +16,7 @@
   - socket.gethostname() 返回 str。
 
 后台常驻:
-  nohup python agent_py26.py --server http://HOST:8999 --token T \
+  nohup python agent_py26.py --server http://HOST:18888 --token T \
       --name 可选别名 > /var/log/relay-agent.log 2>&1 &
 """
 import base64
@@ -67,7 +67,7 @@ def _split_url():
     if ":" in rest:
         host, port = rest.rsplit(":", 1)
         return host, int(port)
-    return rest, 8999
+    return rest, 18888
 
 
 def _http_request(method, path, payload=None, timeout=30):
@@ -256,7 +256,7 @@ def main():
     global SERVER, TOKEN, HOSTNAME, NAME
     ap = OptionParser(usage="%prog --server URL --token T [--hostname H] [--name N]")
     ap.add_option("--server", dest="server", default=None,
-                  help="relay URL, e.g. http://1.2.3.4:8999")
+                  help="relay URL, e.g. http://1.2.3.4:18888")
     ap.add_option("--token", dest="token", default=None)
     ap.add_option("--hostname", dest="hostname", default=None,
                   help="override hostname (default socket.gethostname())")

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 停止执行中继服务。端口默认 8888, 可用 PORT= 覆盖。
+# 停止执行中继服务。端口默认 18888, 可用 PORT= 覆盖。
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
-PORT="${PORT:-8888}"
+PORT="${PORT:-18888}"
 
 # 找到监听该端口的 server.py 进程并停止
 PID="$(pgrep -f "server.py --port $PORT" 2>/dev/null | grep -v $$ || true)"

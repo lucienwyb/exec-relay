@@ -14,7 +14,7 @@
   cc poll <task_id>          # 对超时(pending)的任务再拉一次结果
 
 环境变量:
-  RELAY_SERVER  中继地址, 默认 http://127.0.0.1:8999
+  RELAY_SERVER  中继地址, 默认 http://127.0.0.1:18888
   RELAY_TOKEN   鉴权 token (必需)
 """
 import argparse
@@ -27,7 +27,7 @@ import urllib.error
 
 
 def _server():
-    s = os.environ.get("RELAY_SERVER", "http://127.0.0.1:8999").rstrip("/")
+    s = os.environ.get("RELAY_SERVER", "http://127.0.0.1:18888").rstrip("/")
     return s
 
 

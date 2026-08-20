@@ -5,7 +5,7 @@ description: 通过中继服务在已注册的内网执行机上执行 bash 命�
 
 # exec-relay Skill
 
-在已注册的内网执行机上执行 bash 命令、收发文件、改名。执行机在内网 / 防火墙后，主动连出到中继（默认 8888 端口），控制端经中继转发。
+在已注册的内网执行机上执行 bash 命令、收发文件、改名。执行机在内网 / 防火墙后，主动连出到中继（默认 18888 端口），控制端经中继转发。
 
 ## 架构
 
@@ -20,7 +20,7 @@ description: 通过中继服务在已注册的内网执行机上执行 bash 命�
 ## 环境变量（控制端必需）
 
 ```bash
-export RELAY_SERVER=http://<中继IP>:8888
+export RELAY_SERVER=http://<中继IP>:18888
 export RELAY_TOKEN=<和 server 启动一致的 token>
 ```
 
@@ -54,10 +54,10 @@ python3 $RELAY_HOME/cc.py poll <task_id>
 
 ```bash
 cd $RELAY_HOME
-bash start.sh                 # 默认 8888，token 自动生成到 .token
-PORT=9999 bash start.sh       # 或用自定义端口
+bash start.sh                 # 默认 18888，token 自动生成到 .token
+PORT=19999 bash start.sh      # 或用自定义端口
 bash stop.sh                  # 停止
-curl http://127.0.0.1:8888/health
+curl http://127.0.0.1:18888/health
 ```
 
 启动脚本会：
@@ -70,14 +70,14 @@ curl http://127.0.0.1:8888/health
 
 ### Python3
 ```bash
-nohup python3 agent.py --server http://<中继IP>:8888 --token <TOKEN> \
+nohup python3 agent.py --server http://<中继IP>:18888 --token <TOKEN> \
   [--name 别名] [--hostname 覆盖主机名] \
   > /var/log/relay-agent.log 2>&1 &
 ```
 
 ### Python2.6（老机器，零依赖）
 ```bash
-nohup python agent_py26.py --server http://<中继IP>:8888 --token <TOKEN> \
+nohup python agent_py26.py --server http://<中继IP>:18888 --token <TOKEN> \
   [--name 别名] [--hostname 覆盖主机名] \
   > /var/log/relay-agent.log 2>&1 &
 ```

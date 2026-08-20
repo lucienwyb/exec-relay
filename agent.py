@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 """执行机客户端 (Python 3) — 常驻后台。
 
-主动连出 8999 中继: 注册 -> 周期心跳 -> 长轮询领任务 -> 本地执行 -> 回传结果。
+主动连出 18888 中继: 注册 -> 周期心跳 -> 长轮询领任务 -> 本地执行 -> 回传结果。
 纯 stdlib。
 
 后台常驻:
-  nohup python3 agent.py --server http://HOST:8999 --token T \
+  nohup python3 agent.py --server http://HOST:18888 --token T \
       --name 可选别名 > /var/log/relay-agent.log 2>&1 &
 """
 import argparse
@@ -169,7 +169,7 @@ def main():
     global SERVER, TOKEN, HOSTNAME, NAME
     ap = argparse.ArgumentParser(description="Exec relay agent (py3)")
     ap.add_argument("--server", required=True,
-                    help="relay URL, e.g. http://1.2.3.4:8999")
+                    help="relay URL, e.g. http://1.2.3.4:18888")
     ap.add_argument("--token", required=True)
     ap.add_argument("--hostname", default=None,
                     help="override hostname (default socket.gethostname())")

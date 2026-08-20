@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""执行中继服务 (Exec Relay) — 8999 常驻。
+"""执行中继服务 (Exec Relay) — 18888 常驻。
 
 注册中心 + 任务队列中继。执行机在内网/防火墙后,主动连出注册并长轮询领任务;
 控制端纯 HTTP 下发命令、收发文件、改名。命名持久化到 state.json。
@@ -435,7 +435,7 @@ def _list_machines():
 def main():
     global TOKEN, STATE_FILE, HOLD_TIMEOUT, HEARTBEAT_TIMEOUT
     ap = argparse.ArgumentParser(description="Exec relay server")
-    ap.add_argument("--port", type=int, default=8999)
+    ap.add_argument("--port", type=int, default=18888)
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--token", required=True)
     ap.add_argument("--state", default="/pulp/relay/state.json")
