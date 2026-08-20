@@ -28,9 +28,12 @@ fi
 
 nohup python3 "$DIR/server.py" \
   --port "$PORT" \
+  --udp-port "${UDP_PORT:-18889}" \
   --token "$TOKEN" \
   --state "$DIR/state.json" \
   > "$DIR/server.log" 2>&1 &
-echo "[start] server pid=$!, token=$TOKEN, port=$PORT"
+echo "[start] server pid=$!, token=$TOKEN, port=$PORT (udp ${UDP_PORT:-18889})"
 echo "[start] 执行机连: --server http://<宿主名或IP>:$PORT --token $TOKEN"
 echo "[start] 控制端用: export RELAY_SERVER=http://127.0.0.1:$PORT RELAY_TOKEN=$TOKEN"
+# 刷新 Claude 记忆里的部署快照 (失败不阻塞)
+"$DIR/refresh_mem.sh" >/dev/null 2>&1 || true

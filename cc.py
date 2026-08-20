@@ -81,14 +81,20 @@ def cmd_list(args):
     if not r:
         print("(无已注册机器)")
         return
-    print("%-20s %-16s %-8s %-8s %s" %
-          ("HOSTNAME", "NAME", "ONLINE", "PENDING", "ADDR"))
+    print("%-20s %-16s %-8s %-8s %-9s %s" %
+          ("HOSTNAME", "NAME", "ONLINE", "PENDING", "CHANS", "ADDR"))
     for m in r:
-        print("%-20s %-16s %-8s %-8s %s" % (
+        chans = m.get("channels", 0)
+        state = m.get("channel_state")
+        c = "%d" % chans
+        if state:
+            c += "(%s)" % ",".join(state)
+        print("%-20s %-16s %-8s %-8s %-9s %s" % (
             m.get("hostname", ""),
             m.get("name", ""),
             "yes" if m.get("online") else "no",
             str(m.get("pending", 0)),
+            c,
             m.get("addr", "")))
 
 

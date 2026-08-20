@@ -1,9 +1,16 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""执行机客户端 (Python 2.6) — 常驻后台。
+"""执行机客户端 (Python 2.6) — 常驻后台, 多通道 + 自动恢复 (v2)。
 
-主动连出 18888 中继: 注册 -> 周期心跳 -> 长轮询领任务 -> 本地执行 -> 回传结果。
+主动连出中继: 注册 -> 周期心跳 + UDP ping -> 长轮询领任务 -> 本地执行 -> 回传结果。
 纯 stdlib (urllib2 + httplib + threading + subprocess), 兼容 Python 2.6。
+
+多通道 / 冗余 / 自动恢复:
+  - agent_id: 每实例持久化唯一 ID (~/.relay-agent.id), 一台机器可多实例,
+    各自独立通道; 中继按 hostname 归并共享任务队列。
+  - UDP 心跳: 独立线程每 2s 发 UDP ping 快速判活, 不依赖 TCP 长连接。
+  - 命令硬超时: 任务一律子进程化 + 超时 kill (2.6 用 select 轮询实现)。
+  - watchdog: 主循环卡死超过 110s 自杀退出, 交由 systemd Restart=always 拉起。
 
 注意 (2.6 限制):
   - 无 urllib.request, 用 urllib2。
@@ -20,8 +27,11 @@
       --name 可选别名 > /var/log/relay-agent.log 2>&1 &
 """
 import base64
+import binascii
 import json
 import os
+import select
+import signal
 import socket
 import subprocess
 import sys
@@ -42,6 +52,11 @@ except ImportError:
     from urllib import request as urllib2  # py3 (仅占位, 实际用 httplib)
 
 try:
+    from urlparse import urlparse  # py2
+except ImportError:
+    from urllib.parse import urlparse  # py3
+
+try:
     unicode  # py2 内置
 except NameError:
     unicode = str  # py3
@@ -52,7 +67,43 @@ SERVER = None
 TOKEN = None
 HOSTNAME = None
 NAME = None
+AGENT_ID = None
+UDP_HOST = None
+UDP_PORT = 18889
 POLL_INTERVAL = 2.0
+WATCHDOG_TIMEOUT = 110
+WATCHDOG_TICK = 5
+
+_watchdog_deadline = time.time() + WATCHDOG_TIMEOUT
+
+
+def _agent_id_path():
+    home = os.environ.get("HOME", "/root")
+    return os.path.join(home, ".relay-agent.id")
+
+
+def _load_or_create_agent_id():
+    p = _agent_id_path()
+    try:
+        f = open(p)
+        try:
+            aid = f.read().strip()
+        finally:
+            f.close()
+        if aid:
+            return aid
+    except Exception:
+        pass
+    aid = socket.gethostname() + "-" + binascii.hexlify(os.urandom(6)).decode("ascii")
+    try:
+        f = open(p, "w")
+        try:
+            f.write(aid)
+        finally:
+            f.close()
+    except Exception:
+        pass
+    return aid
 
 
 def _split_url():
@@ -71,11 +122,12 @@ def _split_url():
 
 
 def _http_request(method, path, payload=None, timeout=30):
-    """统一 HTTP 调用, 返回解析后的 dict。"""
+    """统一 HTTP 调用, 返回解析后的 dict。token 走 header, 不落 query。"""
     host, port = _split_url()
     conn = httplib.HTTPConnection(host, port, timeout=timeout)
     try:
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json",
+                   "X-Relay-Token": TOKEN}
         body = None
         if payload is not None:
             body = json.dumps(payload)
@@ -105,10 +157,11 @@ def register():
     while True:
         try:
             r = _post("/register",
-                      {"token": TOKEN, "hostname": HOSTNAME, "name": NAME})
+                      {"token": TOKEN, "hostname": HOSTNAME, "name": NAME,
+                       "agent_id": AGENT_ID})
             if r.get("ok"):
-                print("[agent] registered as %s (name=%s)"
-                      % (HOSTNAME, r.get("name")))
+                print("[agent] registered as %s (name=%s agent_id=%s)"
+                      % (HOSTNAME, r.get("name"), r.get("agent_id")))
                 return r.get("name")
             print("[agent] register refused: %s" % r)
         except Exception as e:
@@ -119,11 +172,37 @@ def register():
 def heartbeat_loop():
     while True:
         try:
-            _post("/heartbeat", {"token": TOKEN, "hostname": HOSTNAME},
-                  timeout=10)
+            _post("/heartbeat", {"token": TOKEN, "hostname": HOSTNAME,
+                                 "agent_id": AGENT_ID}, timeout=10)
         except Exception:
             pass
         time.sleep(15)
+
+
+def udp_ping_loop():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    payload = json.dumps({"token": TOKEN, "hostname": HOSTNAME,
+                          "agent_id": AGENT_ID})
+    while True:
+        try:
+            sock.sendto(payload, (UDP_HOST, UDP_PORT))
+        except Exception:
+            pass
+        time.sleep(2)
+
+
+def watchdog_loop():
+    global _watchdog_deadline
+    while True:
+        time.sleep(WATCHDOG_TICK)
+        if time.time() > _watchdog_deadline:
+            print("[agent] watchdog: worker loop stuck, exiting for restart")
+            os.kill(os.getpid(), signal.SIGTERM)
+
+
+def _poke_watchdog():
+    global _watchdog_deadline
+    _watchdog_deadline = time.time() + WATCHDOG_TIMEOUT
 
 
 # ---------------------------------------------------------------------------
@@ -137,6 +216,28 @@ def run_command(command, timeout):
         try:
             out, err = p.communicate(timeout=timeout)
             return p.returncode, out or "", err or "", None
+        except TypeError:
+            # py2.7 无 communicate(timeout): 用 select 轮询实现超时
+            out = b""
+            err = b""
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                r, _, _ = select.select([p.stdout, p.stderr], [], [], 0.5)
+                for f in r:
+                    chunk = os.read(f.fileno(), 4096)
+                    if chunk:
+                        if f is p.stdout:
+                            out += chunk
+                        else:
+                            err += chunk
+                if p.poll() is not None:
+                    break
+            if p.poll() is None:
+                p.kill()
+                out2, err2 = p.communicate()
+                return 124, out or "", (err or err2 or "") + "\n[timeout after %ds]" % timeout, None
+            out2, err2 = p.communicate()
+            return p.returncode, (out + out2) or "", (err + err2) or "", None
         except Exception as te:
             # 超时: 杀掉并收尾
             try:
@@ -226,19 +327,28 @@ def handle_task(task):
         result = {"exit": -1, "stderr": "unknown task type: %s" % ttype}
     result["token"] = TOKEN
     result["hostname"] = HOSTNAME
-    try:
-        _post("/tasks/%s/result" % tid, result, timeout=30)
-        print("[agent] task %s (%s) -> exit=%s"
-              % (tid, ttype, result.get("exit")))
-    except Exception as e:
-        print("[agent] result upload failed for %s: %s" % (tid, e))
+    result["agent_id"] = AGENT_ID
+    # 回传带重试: 网络抖动不丢结果
+    for attempt in range(5):
+        try:
+            _post("/tasks/%s/result" % tid, result, timeout=30)
+            print("[agent] task %s (%s) -> exit=%s"
+                  % (tid, ttype, result.get("exit")))
+            return
+        except Exception as e:
+            print("[agent] result upload failed for %s (%d): %s"
+                  % (tid, attempt + 1, e))
+            time.sleep(2)
 
 
 def worker_loop():
+    global _watchdog_deadline
     while True:
         try:
-            r = _get("/tasks?token=%s&hostname=%s&wait=30"
-                     % (TOKEN, HOSTNAME), timeout=70)
+            _poke_watchdog()
+            r = _get("/tasks?hostname=%s&agent_id=%s&wait=30"
+                     % (HOSTNAME, AGENT_ID), timeout=70)
+            _poke_watchdog()
             tasks = r.get("tasks", [])
             for t in tasks:
                 th = threading.Thread(target=handle_task, args=(t,))
@@ -253,14 +363,17 @@ def worker_loop():
 # main
 # ---------------------------------------------------------------------------
 def main():
-    global SERVER, TOKEN, HOSTNAME, NAME
-    ap = OptionParser(usage="%prog --server URL --token T [--hostname H] [--name N]")
+    global SERVER, TOKEN, HOSTNAME, NAME, AGENT_ID, UDP_HOST, UDP_PORT
+    ap = OptionParser(
+        usage="%prog --server URL --token T [--hostname H] [--name N] "
+              "[--udp-port P]")
     ap.add_option("--server", dest="server", default=None,
                   help="relay URL, e.g. http://1.2.3.4:18888")
     ap.add_option("--token", dest="token", default=None)
     ap.add_option("--hostname", dest="hostname", default=None,
                   help="override hostname (default socket.gethostname())")
     ap.add_option("--name", dest="name", default=None, help="display alias")
+    ap.add_option("--udp-port", dest="udp_port", type="int", default=18889)
     opts, _ = ap.parse_args()
     if not opts.server or not opts.token:
         ap.error("--server 和 --token 必填")
@@ -269,10 +382,24 @@ def main():
     TOKEN = opts.token
     HOSTNAME = opts.hostname or socket.gethostname()
     NAME = opts.name
+    UDP_PORT = opts.udp_port
+    AGENT_ID = _load_or_create_agent_id()
 
-    print("[agent] start: hostname=%s server=%s" % (HOSTNAME, SERVER))
+    # UDP 心跳目标是 HTTP 主机同一台的中继 UDP 口
+    up = urlparse(SERVER)
+    UDP_HOST = up.hostname or "127.0.0.1"
+
+    print("[agent] start: hostname=%s agent_id=%s server=%s"
+          % (HOSTNAME, AGENT_ID, SERVER))
     register()
     t = threading.Thread(target=heartbeat_loop)
+    t.daemon = True
+    t.start()
+    if UDP_PORT > 0:
+        t = threading.Thread(target=udp_ping_loop)
+        t.daemon = True
+        t.start()
+    t = threading.Thread(target=watchdog_loop)
     t.daemon = True
     t.start()
     worker_loop()
