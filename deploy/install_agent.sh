@@ -6,7 +6,8 @@
 #   例: deploy/install_agent.sh http://172.18.226.79:18888 jbjs2I2eZXf0P1Lqyntv my-worker-01
 #
 # 产物:
-#   /var/lib/exec-relay/         agent_id 持久化目录
+#   /opt/exec-relay/             agent 脚本副本 (稳定路径, 不随仓库移动)
+#   /var/lib/exec-relay/         agent_id 持久化目录 (=HOME)
 #   /etc/exec-relay/agent.conf   server/token/name 配置
 #   /etc/systemd/system/exec-relay-agent.service  Restart=always
 #
@@ -17,9 +18,18 @@ TOKEN="${2:?缺少 TOKEN}"
 NAME="${3:-}"
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LIB=/var/lib/exec-relay
+OPT=/opt/exec-relay
 CONF_DIR=/etc/exec-relay
 
-mkdir -p "$LIB" "$CONF_DIR"
+mkdir -p "$LIB" "$OPT" "$CONF_DIR"
+
+# 复制 agent 脚本到稳定路径: ExecStart 指向这里, 仓库 git-pull/移动/删除都不影响服务
+for s in agent.py agent_py26.py; do
+  if [ -f "$SRC_DIR/$s" ]; then
+    cp -f "$SRC_DIR/$s" "$OPT/$s"
+  fi
+done
+chmod 0755 "$OPT"/*.py 2>/dev/null || true
 
 cat > "$CONF_DIR/agent.conf" <<EOF
 # exec-relay agent 配置 (由 install_agent.sh 生成)
@@ -30,13 +40,17 @@ NAME=$NAME
 USER=root
 EOF
 
-# agent_id 持久化: 首次安装即固定, 之后重启/重装都沿用同一通道身份
-if [ ! -f "$LIB/agent.id" ]; then
-  python3 - <<'PY' > "$LIB/agent.id"
+# agent_id 持久化: 写到 agent.py 实际读取的路径 $HOME/.relay-agent.id
+# (systemd unit 里 HOME=/var/lib/exec-relay -> 落 /var/lib/exec-relay/.relay-agent.id)
+# 首次安装即固定, 之后重启/重装都沿用同一通道身份
+ID_FILE="$LIB/.relay-agent.id"
+if [ ! -f "$ID_FILE" ]; then
+  python3 - <<'PY' > "$ID_FILE"
 import os, socket
 print("%s-%s" % (socket.gethostname(), os.urandom(6).hex()))
 PY
-  echo "[install] 生成 agent_id: $(cat "$LIB/agent.id")"
+  chmod 600 "$ID_FILE"
+  echo "[install] 生成 agent_id: $(cat "$ID_FILE")"
 fi
 
 # 选脚本: py3 环境优先 agent.py, 否则退回 agent_py26.py
@@ -53,6 +67,13 @@ else
 fi
 echo "[install] 使用 $AGENT_SCRIPT ($PY)"
 
+# --name 仅在 NAME 非空时下发, 避免空值展开成裸 --name 触发 argparse 报错
+if [ -n "$NAME" ]; then
+  NAME_ARG="--name \${NAME}"
+else
+  NAME_ARG=""
+fi
+
 cat > /etc/systemd/system/exec-relay-agent.service <<EOF
 [Unit]
 Description=Exec Relay Agent (auto-recovering worker channel)
@@ -64,7 +85,7 @@ Type=simple
 User=${USER:-root}
 EnvironmentFile=-$CONF_DIR/agent.conf
 Environment=HOME=/var/lib/exec-relay
-ExecStart=$PY $SRC_DIR/$AGENT_SCRIPT --server \${SERVER} --token \${TOKEN} --name \${NAME}
+ExecStart=$PY $OPT/$AGENT_SCRIPT --server \${SERVER} --token \${TOKEN} $NAME_ARG
 # 自动恢复核心: 崩溃/被 kill/watchdog 自杀后总是拉起
 Restart=always
 RestartSec=3
