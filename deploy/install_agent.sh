@@ -3,8 +3,11 @@
 # 兼容非 root: 自动按权限分流 —— root 走系统级, 普通用户走用户级 systemd。
 #
 # 用法:
-#   deploy/install_agent.sh SERVER_URL TOKEN [NAME]
+#   deploy/install_agent.sh [--hostname 唯一名] SERVER_URL TOKEN [NAME]
 #   例: deploy/install_agent.sh http://172.18.226.79:18888 jbjs2I2eZXf0P1Lqyntv my-worker-01
+#       deploy/install_agent.sh --hostname euler http://172.18.226.79:18888 jbjs2I2eZXf0P1Lqyntv
+#   --hostname: 覆盖注册主机名 (默认 socket.gethostname())。克隆/模板镜像默认名易撞车,
+#               撞车会被中继并成已有机器的第2通道而非独立机器, 加新机务必给唯一名。
 #
 # 产物 (root / 普通用户 分别落在不同位置):
 #   root:      /opt/exec-relay/             agent 脚本副本
@@ -18,7 +21,26 @@
 #         用户 -> systemctl --user enable --now exec-relay-agent
 #                (并需 enable-linger 保持登出后常驻, 脚本会尝试/提示)
 set -e
-SERVER_URL="${1:?用法: install_agent.sh SERVER_URL TOKEN [NAME]}"
+
+# ---- 先解析可选 --hostname, 再取位置参数 SERVER_URL TOKEN [NAME] ----
+HOSTNAME_OVERRIDE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --hostname)
+      HOSTNAME_OVERRIDE="${2:?--hostname 需要一个值}"
+      shift 2
+      ;;
+    --hostname=*)
+      HOSTNAME_OVERRIDE="${1#--hostname=}"
+      shift
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+SERVER_URL="${1:?用法: install_agent.sh [--hostname 唯一名] SERVER_URL TOKEN [NAME]}"
 TOKEN="${2:?缺少 TOKEN}"
 NAME="${3:-}"
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -64,6 +86,7 @@ cat > "$CONF_DIR/agent.conf" <<EOF
 SERVER=$SERVER_URL
 TOKEN=$TOKEN
 NAME=$NAME
+HOSTNAME=$HOSTNAME_OVERRIDE
 USER=${USER:-root}
 EOF
 chmod 600 "$CONF_DIR/agent.conf"
@@ -71,11 +94,17 @@ chmod 600 "$CONF_DIR/agent.conf"
 # agent_id 持久化: 写到 agent.py 实际读取的路径 $HOME/.relay-agent.id
 # (unit 里 Environment=HOME=$UNIT_HOME -> 落 $UNIT_HOME/.relay-agent.id, 与此处一致)
 # 首次安装即固定, 之后重启/重装都沿用同一通道身份
+# 前缀用注册主机名 (优先 --hostname, 否则 socket.gethostname()), 让 agent_id 与机器身份一致
 ID_FILE="$UNIT_HOME/.relay-agent.id"
 if [ ! -f "$ID_FILE" ]; then
-  python3 - <<'PY' > "$ID_FILE"
-import os, socket
-print("%s-%s" % (socket.gethostname(), os.urandom(6).hex()))
+  if [ -n "$HOSTNAME_OVERRIDE" ]; then
+    ID_PREFIX="$HOSTNAME_OVERRIDE"
+  else
+    ID_PREFIX="$(python3 -c 'import socket;print(socket.gethostname())')"
+  fi
+  python3 - "$ID_PREFIX" > "$ID_FILE" <<'PY'
+import os, sys, socket
+print("%s-%s" % (sys.argv[1] or socket.gethostname(), os.urandom(6).hex()))
 PY
   chmod 600 "$ID_FILE" 2>/dev/null || true
   echo "[install] 生成 agent_id: $(cat "$ID_FILE")"
@@ -102,6 +131,15 @@ else
   NAME_ARG=""
 fi
 
+# --hostname 仅在显式指定时下发 (默认 agent.py 用 socket.gethostname())。
+# 用 EnvironmentFile 的 HOSTNAME= 注入, 而非写死进 ExecStart —— 改主机名不用重写 unit。
+# 同一 agent_id/通道身份会沿用, 这里只影响向中继注册的归并主机名。
+if [ -n "$HOSTNAME_OVERRIDE" ]; then
+  HOSTNAME_ARG="--hostname \${HOSTNAME}"
+else
+  HOSTNAME_ARG=""
+fi
+
 cat > "$UNIT_FILE" <<EOF
 [Unit]
 Description=Exec Relay Agent (auto-recovering worker channel)
@@ -113,7 +151,7 @@ Type=simple
 $RUN_USER
 EnvironmentFile=-$CONF_DIR/agent.conf
 Environment=HOME=$UNIT_HOME
-ExecStart=$PY $SCRIPT_DIR/$AGENT_SCRIPT --server \${SERVER} --token \${TOKEN} $NAME_ARG
+ExecStart=$PY $SCRIPT_DIR/$AGENT_SCRIPT --server \${SERVER} --token \${TOKEN} $NAME_ARG $HOSTNAME_ARG
 # 自动恢复核心: 崩溃/被 kill/watchdog 自杀后总是拉起
 Restart=always
 RestartSec=3
